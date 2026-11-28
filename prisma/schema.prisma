@@ -1,0 +1,269 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Lokal muhitda SQLite ishlatiladi. Production serverda faqat provider = "postgresql" ga o'zgartiriladi.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model School {
+  id            String      @id @default(cuid())
+  name          String
+  slug          String      @unique
+  schoolCode    String      @unique // Masalan: "NURMKT" - login oson bo'lishi uchun
+  defaultLocale String      @default("uz") // "uz" | "ru" | "en"
+  logoUrl       String?
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  users         User[]
+  classrooms    Classroom[]
+  lessons       Lesson[]
+  gameSessions  GameSession[]
+}
+
+model User {
+  id               String   @id @default(cuid())
+  schoolId         String
+  school           School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  // Rol: "SUPER_ADMIN" | "SCHOOL_ADMIN" | "TEACHER" | "STUDENT"
+  role             String   @default("STUDENT")
+  fullName         String
+  username         String   @unique
+  email            String?  @unique
+  passwordHash     String?  // Ustoz, Admin va yuqori sinf o'quvchilari uchun
+
+  // O'quvchilar uchun Google akkauntsiz tezkor kirish (PIN + QR beyjik)
+  pinHash          String?
+  pinDisplay       String?  // Ustoz o'z sinfi o'quvchisiga eslatib yuborishi uchun 4 xonali PIN
+  qrLoginToken     String?  @unique // Chop etiladigan QR-karta unikal kaliti
+
+  gradeLevel       Int?     // 1..11
+  preferredLocale  String   @default("uz") // "uz" | "ru" | "en"
+
+  // Gamifikatsiya ko'rsatkichlari
+  xp               Int      @default(0)
+  coins            Int      @default(50)
+  trophies         Int      @default(0)
+  leagueTier       String   @default("BRONZE") // "BRONZE" | "SILVER" | "GOLD" | "EMERALD" | "DIAMOND"
+  streakDays       Int      @default(0)
+  lastActiveAt     DateTime?
+  avatarConfigJson String   @default("{\"character\":\"cyber_fox\",\"frame\":\"starter\",\"title\":\"Yangi Ishtirokchi\"}")
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Bog'lanishlar
+  taughtClassrooms   Classroom[]          @relation("TeacherClassrooms")
+  classroomLinks     ClassroomMember[]
+  createdLessons     Lesson[]             @relation("TeacherLessons")
+  lessonProgress     LessonProgress[]
+  hostedGames        GameSession[]        @relation("HostedGames")
+  gameParticipations GameParticipant[]
+  seasonProgress     SeasonPassProgress[]
+
+  @@index([schoolId, role])
+}
+
+// Sinf — bir vaqtning o'zida o'yin ichida "Klan / Jamoa" (Guild) vazifasini bajaradi!
+model Classroom {
+  id           String   @id @default(cuid())
+  schoolId     String
+  school       School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  name         String   // Masalan: "5-A", "7-Б"
+  gradeLevel   Int      // 1..11
+  language     String   @default("uz") // "uz" | "ru" | "en"
+  joinCode     String   @unique // O'quvchilar sinf kodi orqali kirishi uchun (masalan: "5A-772")
+
+  homeroomTeacherId String?
+  homeroomTeacher   User?   @relation("TeacherClassrooms", fields: [homeroomTeacherId], references: [id], onDelete: SetNull)
+
+  // Klan (Sinf) kuboklari — haftalik sinflararo musobaqa uchun
+  clanTrophies Int      @default(0)
+  bannerColor  String   @default("#6366F1")
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  members          ClassroomMember[]
+  lessons          Lesson[]
+  primaryGames     GameSession[] @relation("PrimaryClassroomGames")
+  rivalGames       GameSession[] @relation("RivalClassroomGames")
+
+  @@index([schoolId, gradeLevel])
+}
+
+model ClassroomMember {
+  id          String    @id @default(cuid())
+  classroomId String
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  joinedAt    DateTime  @default(now())
+
+  @@unique([classroomId, studentId])
+}
+
+model Subject {
+  id         String   @id @default(cuid())
+  code       String   @unique // "math" | "informatics" | "foreign_lang" va keyinchalik boshqa fanlar
+  titleUz    String
+  titleRu    String
+  titleEn    String
+  iconName   String   @default("BookOpen")
+  colorHex   String   @default("#6366F1")
+  sortOrder  Int      @default(0)
+  isActive   Boolean  @default(true)
+
+  lessons    Lesson[]
+}
+
+model Lesson {
+  id          String     @id @default(cuid())
+  schoolId    String
+  school      School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  teacherId   String
+  teacher     User       @relation("TeacherLessons", fields: [teacherId], references: [id], onDelete: Cascade)
+  subjectId   String
+  subject     Subject    @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  classroomId String?
+  classroom   Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+
+  gradeLevel  Int        // 1..11
+  language    String     @default("uz") // "uz" | "ru" | "en"
+  title       String
+  summary     String?
+
+  // Interaktiv dars bloklari (JSON massiv: matn, KaTeX formula, kod bloki, slayd/PDF, video, audio, mini-savol)
+  blocksJson  String     @default("[]")
+
+  xpReward    Int        @default(50)
+  coinReward  Int        @default(20)
+  isPublished Boolean    @default(false)
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  questions    Question[]
+  progress     LessonProgress[]
+  gameSessions GameSession[]
+
+  @@index([schoolId, teacherId, subjectId, gradeLevel])
+}
+
+model Question {
+  id                String   @id @default(cuid())
+  lessonId          String
+  lesson            Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  // Savol turi: "MULTIPLE_CHOICE" | "TRUE_FALSE" | "MATCH_PAIRS" | "SPEED_BUILDER"
+  questionType      String   @default("MULTIPLE_CHOICE")
+  prompt            String
+  mathFormula       String?  // Matematika uchun KaTeX ifoda
+  codeSnippet       String?  // Informatika uchun kod parchasi
+  codeLanguage      String?  // "python" | "cpp" | "javascript" | "pseudo"
+  audioText         String?  // Xorijiy til uchun TTS o'qib eshittiriladigan matn yoki audio URL
+
+  // Variantlar va to'g'ri javoblar (JSON formatda)
+  optionsJson       String   @default("[]")
+  correctAnswerJson String   @default("{}")
+  explanation       String?  // Xato qilgan o'quvchiga uyda qayta o'rganganda ko'rsatiladi
+
+  difficulty        Int      @default(1) // 1 (Oson), 2 (O'rta), 3 (Qiyin)
+  timeLimitSec      Int      @default(20)
+  points            Int      @default(100)
+  sortOrder         Int      @default(0)
+
+  createdAt         DateTime @default(now())
+
+  @@index([lessonId])
+}
+
+model LessonProgress {
+  id                  String   @id @default(cuid())
+  lessonId            String
+  lesson              Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  studentId           String
+  student             User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  theoryCompleted     Boolean  @default(false)
+  soloGamesUnlocked   Boolean  @default(false)
+  arenaUnlocked       Boolean  @default(false)
+  bestScorePercent    Int      @default(0)
+  recommendedGrade    Int?     // 2..5 baholash tizimi uchun tavsiya
+  mistakesJson        String   @default("[]") // Xatolar ustida ishlash (Smart Review) uchun savol ID lari
+
+  completedAt         DateTime?
+  updatedAt           DateTime @updatedAt
+
+  @@unique([lessonId, studentId])
+}
+
+model GameSession {
+  id               String     @id @default(cuid())
+  schoolId         String
+  school           School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  lessonId         String
+  lesson           Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  hostUserId       String
+  hostUser         User       @relation("HostedGames", fields: [hostUserId], references: [id], onDelete: Cascade)
+
+  classroomId      String?
+  classroom        Classroom? @relation("PrimaryClassroomGames", fields: [classroomId], references: [id], onDelete: SetNull)
+  rivalClassroomId String?
+  rivalClassroom   Classroom? @relation("RivalClassroomGames", fields: [rivalClassroomId], references: [id], onDelete: SetNull)
+
+  pinCode          String     @unique // 6 xonali jonli xona kodi (masalan: "482910")
+  // O'yin rejimi: "CLASSIC_QUIZ" | "TREASURE_HEIST" | "TUG_OF_WAR_1V1" | "CYBER_SHIELD_1V1" | "SPEED_BUILDER_DUEL" | "HEX_TURF_WAR" | "GHOST_DUEL"
+  mode             String     @default("TREASURE_HEIST")
+  // Holat: "WAITING" | "ACTIVE" | "FINISHED"
+  status           String     @default("WAITING")
+
+  stateJson        String     @default("{}") // Xarita holati, arqon pozitsiyasi yoki sandiqlar statistikasi
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  createdAt        DateTime   @default(now())
+
+  participants     GameParticipant[]
+
+  @@index([pinCode, status])
+}
+
+model GameParticipant {
+  id              String      @id @default(cuid())
+  sessionId       String
+  session         GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId       String
+  student         User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  teamKey         String?     // "TEAM_RED" | "TEAM_BLUE" | sinf ID si
+  score           Int         @default(0)
+  correctCount    Int         @default(0)
+  wrongCount      Int         @default(0)
+  accuracyPercent Int         @default(0)
+  suggestedGrade  Int?        // Ustoz jurnali uchun avtomatik 2..5 baho
+
+  // Soya Dueli (Ghost Mode) uchun har bir savolga necha millisekundda javob bergani yozuvi
+  ghostReplayJson String      @default("[]")
+  joinedAt        DateTime    @default(now())
+
+  @@unique([sessionId, studentId])
+}
+
+model SeasonPassProgress {
+  id               String   @id @default(cuid())
+  studentId        String
+  student          User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  seasonKey        String   // Masalan: "2026-CHORAK-2"
+  seasonXp         Int      @default(0)
+  currentTier      Int      @default(1) // 1..30
+  claimedTiersJson String   @default("[]")
+  updatedAt        DateTime @updatedAt
+
+  @@unique([studentId, seasonKey])
+}
