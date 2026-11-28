@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  body {
+    @apply bg-arena-bg text-slate-100 antialiased selection:bg-arena-primary selection:text-white;
+  }
+}
+
+.arena-grid-bg {
+  background-image: radial-gradient(rgba(99, 102, 241, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
