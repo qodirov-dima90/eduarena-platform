@@ -2,9 +2,9 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// Lokal muhitda SQLite ishlatiladi. Production serverda faqat provider = "postgresql" ga o'zgartiriladi.
+// Production va bulutli baza uchun PostgreSQL (Neon / Supabase)
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
